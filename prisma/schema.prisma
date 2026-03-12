@@ -1,0 +1,97 @@
+// Biogas4Restaurants — Database Schema
+// Railway PostgreSQL via Prisma ORM
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── PILOT SITES ───────────────────────────────────────────────────────────────
+// Represents a registered cloud kitchen pilot installation
+model PilotSite {
+  id          String   @id @default(cuid())
+  name        String                          // e.g. "Pilot Kitchen - Bangalore 01"
+  city        String
+  state       String
+  climate     String                          // "warm" | "cold" | "moderate"
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  readings    IotReading[]
+  dailySummaries DailySummary[]
+
+  @@map("pilot_sites")
+}
+
+// ── IOT READINGS ──────────────────────────────────────────────────────────────
+// Raw sensor data pushed from Raspberry Pi every N minutes
+model IotReading {
+  id              String   @id @default(cuid())
+  siteId          String
+  site            PilotSite @relation(fields: [siteId], references: [id])
+
+  // Sensor values
+  temperatureC    Float?                       // DS18B20 — digester internal temp (°C)
+  gasPressureKpa  Float?                       // MPX5010 — gas storage pressure (kPa)
+  phLevel         Float?                       // pH sensor — acidity (ideal 6.8–7.2)
+  gasFlowM3h      Float?                       // Flow meter — cubic metres per hour
+  ambientTempC    Float?                       // Outside ambient temperature
+
+  // Derived / computed fields
+  healthStatus    String   @default("ok")      // "ok" | "warning" | "critical"
+  alertMessage    String?                       // Set if health is not "ok"
+
+  recordedAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@index([siteId, recordedAt])
+  @@map("iot_readings")
+}
+
+// ── DAILY SUMMARIES ───────────────────────────────────────────────────────────
+// Aggregated daily stats — computed nightly or on-demand
+model DailySummary {
+  id                    String   @id @default(cuid())
+  siteId                String
+  site                  PilotSite @relation(fields: [siteId], references: [id])
+  date                  DateTime                 // Date this summary covers
+
+  // Gas production
+  totalGasM3            Float?                   // Total biogas produced (m³)
+  avgTemperatureC       Float?                   // Average digester temp
+  avgPhLevel            Float?                   // Average pH level
+  avgPressureKpa        Float?                   // Average gas pressure
+
+  // LPG savings (calculated)
+  lpgCylindersEquivalent Float?                  // Equivalent LPG cylinders saved
+  estimatedSavingsInr   Float?                   // Rupee savings
+
+  // Feedstock logged
+  foodWasteKg           Float?                   // Food waste added (kg)
+  cowDungKg             Float?                   // Cow dung added (kg)
+
+  // Operational notes
+  notes                 String?
+  createdAt             DateTime @default(now())
+
+  @@unique([siteId, date])
+  @@index([siteId, date])
+  @@map("daily_summaries")
+}
+
+// ── SUBSCRIBER LIST ───────────────────────────────────────────────────────────
+// People who want updates when pilot goes live (optional feature)
+model Subscriber {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  language  String   @default("en")            // Preferred language code
+  createdAt DateTime @default(now())
+
+  @@map("subscribers")
+}
